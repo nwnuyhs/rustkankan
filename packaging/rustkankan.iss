@@ -42,6 +42,8 @@ Name: "{autoprograms}\RustKanKan"; Filename: "{app}\rustkankan.exe"
 Name: "{autodesktop}\RustKanKan"; Filename: "{app}\rustkankan.exe"; Tasks: desktopicon
 
 [Run]
+; 以当前用户的身份登记图片格式，让右键“打开方式”里有 RustKanKan
+Filename: "{app}\rustkankan.exe"; Parameters: "--register"; Flags: runasoriginaluser runhidden
 Filename: "{app}\rustkankan.exe"; Description: "{cm:LaunchProgram,RustKanKan}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]

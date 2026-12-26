@@ -177,6 +177,21 @@ mod imp {
             Ok(())
         }
 
+        /// 现在已经登记的格式，每一位对应 `GROUPS` 的一项。
+        fn registered(&self) -> u32 {
+            let links = format!(r"Software\{NAME}\Capabilities\FileAssociations");
+            GROUPS.iter().enumerate().fold(0, |picked, (i, (_, ext))| {
+                let on = self.get(&links, &format!(".{}", ext[0])).is_some();
+                picked | u32::from(on) << i
+            })
+        }
+
+        /// 安装后登记，让右键“打开方式”里有 RustKanKan；升级时保留用户选过的格式。
+        pub fn register_on_install(&self, usual: u32) -> Result<(), String> {
+            let picked = self.registered();
+            self.register(if picked == 0 { usual } else { picked })
+        }
+
         /// 这一项的主要扩展名现在是否默认由 RustKanKan 打开。
         pub fn is_default(&self, group: usize) -> bool {
             let ext = GROUPS[group].1[0];
@@ -246,6 +261,19 @@ mod imp {
         }
 
         #[test]
+        fn install_registers_usual_formats_but_keeps_earlier_choice() {
+            let t = temp("install");
+            let r = &t.0;
+            r.register_on_install(0b11_1111).unwrap();
+            assert_eq!(r.registered(), 0b11_1111);
+            let jpg = r"Software\Classes\.jpg\OpenWithProgids";
+            assert!(r.get(jpg, PROG_ID).is_some());
+            r.register(0b101).unwrap();
+            r.register_on_install(0b11_1111).unwrap();
+            assert_eq!(r.registered(), 0b101);
+        }
+
+        #[test]
         fn formats_register_and_leave_nothing_behind() {
             let t = temp("formats");
             let r = &t.0;
@@ -285,6 +313,9 @@ mod stub {
             Err(ONLY.into())
         }
         pub fn register(&self, _: u32) -> Result<(), String> {
+            Err(ONLY.into())
+        }
+        pub fn register_on_install(&self, _: u32) -> Result<(), String> {
             Err(ONLY.into())
         }
         pub fn is_default(&self, _: usize) -> bool {

@@ -10,6 +10,8 @@
 
 ## 下载
 
+安装版装好后，右键图片 →“打开方式”里就有 RustKanKan。免安装版要先到“选项 → 支持格式”点一次“应用”。
+
 到 [Releases](https://github.com/nwnuyhs/rustkankan/releases/latest) 下载：
 
 | 系统 | 文件 | 说明 |
