@@ -74,6 +74,53 @@ jobs:
           cargo build --locked --release
           bash packaging/linux.sh "$VERSION"
 
+      - name: 安装测试 Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 5
+        run: |
+          $quiet = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+          $app = 'C:\Program Files\RustKanKan'
+          $id = 'RustKanKan.Image'
+          $links = '.jpg', '.png', '.gif', '.bmp', '.webp', '.tif' | ForEach-Object { "HKCU:\Software\Classes\$_\OpenWithProgids" }
+          function Assert($ok, $what) { if ($ok) { "通过：$what" } else { throw "没通过：$what" } }
+
+          $setup = (Get-Item "dist\RustKanKan-$env:VERSION-windows-x64-setup.exe").FullName
+          $p = Start-Process $setup -ArgumentList $quiet -PassThru -Wait
+          Assert ($p.ExitCode -eq 0) '安装'
+          foreach ($k in $links) { Assert ((Get-Item $k).Property -contains $id) "打开方式 $k" }
+          $open = (Get-Item "HKCU:\Software\Classes\$id\shell\open\command").GetValue('')
+          Assert ($open -eq "`"$app\rustkankan.exe`" `"%1`"") "打开命令 $open"
+          $q = Start-Process "$app\rustkankan.exe" -ArgumentList '--tray' -PassThru
+          Start-Sleep 4
+          Assert (-not $q.HasExited) '启动'
+          Start-Process "$app\unins000.exe" -ArgumentList $quiet -Wait
+          Start-Sleep 4
+          Assert (-not (Test-Path "$app\rustkankan.exe")) '卸载'
+          Assert (-not (Get-Process rustkankan -EA 0)) '程序已退出'
+          foreach ($k in $links) { Assert (-not ((Get-Item $k -EA 0).Property -contains $id)) "清除 $k" }
+
+      - name: 安装测试 macOS
+        if: runner.os == 'macOS'
+        timeout-minutes: 5
+        run: |
+          hdiutil attach "dist/RustKanKan-$VERSION-macos-universal.dmg" -mountpoint /tmp/m
+          codesign --verify --deep --strict /tmp/m/RustKanKan.app
+          cp -R /tmp/m/RustKanKan.app /Applications/
+          open /Applications/RustKanKan.app && sleep 8
+          pgrep -l rustkankan
+          pkill rustkankan
+          hdiutil detach /tmp/m
+
+      - name: 安装测试 Linux
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          sudo apt-get install -y -q "./dist/rustkankan_${VERSION}_amd64.deb" xvfb > /dev/null
+          code=0
+          LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a timeout 8 rustkankan || code=$?
+          test "$code" = 124
+
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ runner.os }}
