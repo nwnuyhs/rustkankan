@@ -1,0 +1,107 @@
+name: 编译和打包
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 读取版本号
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "标签 $GITHUB_REF_NAME 和 Cargo.toml 里的 $version 不一致"; exit 1
+          fi
+
+      - name: 准备 Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy
+          rustup default stable
+
+      - name: 准备 Linux 依赖
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libxkbcommon-x11-dev
+
+      - name: 检查和测试
+        run: |
+          cargo clippy --locked --all-targets
+          cargo test --locked
+
+      - name: 打包 Windows
+        if: runner.os == 'Windows'
+        run: |
+          cargo build --locked --release
+          mkdir -p dist/zip
+          cp target/release/rustkankan.exe LICENSE README.md dist/zip/
+          (cd dist/zip && 7z a "../RustKanKan-$VERSION-windows-x64-portable.zip" .)
+          rm -r dist/zip
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -f "$iscc" ] || choco install innosetup --no-progress -y
+          curl -fsSL -o packaging/ChineseSimplified.isl \
+            https://raw.githubusercontent.com/jrsoftware/issrc/is-6_4_3/Files/Languages/Unofficial/ChineseSimplified.isl
+          MSYS2_ARG_CONV_EXCL='*' "$iscc" "/DVersion=$VERSION" 'packaging\rustkankan.iss'
+
+      - name: 打包 macOS
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "11.0"
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --locked --release --target aarch64-apple-darwin --target x86_64-apple-darwin
+          bash packaging/macos.sh "$VERSION"
+
+      - name: 打包 Linux
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --locked --release
+          bash packaging/linux.sh "$VERSION"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.dmg
+            dist/*.deb
+            dist/*.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: 发布
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "RustKanKan $GITHUB_REF_NAME" \
+            --notes-file "docs/release-$GITHUB_REF_NAME.md"

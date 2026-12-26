@@ -1,0 +1,10 @@
+/target
+/env-report.txt
+/.claude/
+/.specify/
+.env*
+*.pfx
+/dist
+/packaging/ChineseSimplified.isl
+/CLAUDE.md
+/specs/
